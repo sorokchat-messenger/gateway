@@ -4,6 +4,7 @@ import {
   Catch,
   ExceptionFilter,
   HttpException,
+  Logger,
 } from "@nestjs/common";
 import {
   BAD_REQUEST_ERROR_CODE,
@@ -20,6 +21,8 @@ import { type Response } from "express";
 
 @Catch()
 export class GlobalExceptionFilter implements ExceptionFilter {
+  private readonly logger = new Logger(GlobalExceptionFilter.name);
+
   public catch(exception: unknown, host: ArgumentsHost): Response {
     const context = host.switchToHttp();
     const response = context.getResponse<Response>();
@@ -56,6 +59,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         status: GrpcToHttpStatus[GrpcStatus.INTERNAL] as HttpStatus,
       };
     }
+    this.logger.error(`Caused error`, error.message);
     return response.status(error.status ?? GrpcToHttpStatus[GrpcStatus.INTERNAL]).json(error);
   }
 

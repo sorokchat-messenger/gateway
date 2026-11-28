@@ -1,6 +1,6 @@
 import { NestFactory } from "@nestjs/core";
 import { AppModule } from "./modules/index.js";
-import { Logger, StandardSchemaValidationPipe } from "@nestjs/common";
+import { ConsoleLogger, Logger, StandardSchemaValidationPipe } from "@nestjs/common";
 import {
   DocumentBuilder,
   SwaggerModule,
@@ -23,8 +23,10 @@ import {
 } from "./libs/index.js";
 import { GlobalExceptionFilter } from "./global-exception.filter.js";
 
+const logger = new ConsoleLogger("HTTP(S) Gateway", { colors: true });
+
 async function bootstrap() {
-  const application = await NestFactory.create(AppModule);
+  const application = await NestFactory.create(AppModule, { logger });
   application.use(cookieParser());
   application.useGlobalPipes(new StandardSchemaValidationPipe());
   application.useGlobalFilters(new GlobalExceptionFilter());
@@ -42,7 +44,6 @@ async function bootstrap() {
   const url: string = `${protocol}://${host}:${port}`;
   const swaggerPath: string = "swagger";
   const swaggerUrl: string = `${url}/${swaggerPath}`;
-  const logger = new Logger();
   const config = new DocumentBuilder()
     .setTitle("Sorokchat messenger API")
     .setDescription("Gateway service for sorokchat microservices")
@@ -75,8 +76,10 @@ async function bootstrap() {
   };
   SwaggerModule.setup(swaggerPath, application, documentFactory);
   await application.listen(port, () => {
-    logger.log(`HTTP Gateway service run on ${url}`);
-    logger.log(`HTTP Gateway swagger run on ${swaggerUrl}`);
+    logger.log(`Service run on ${url}`);
+    logger.log(`Swagger run on ${swaggerUrl}`);
   });
 }
-await bootstrap();
+bootstrap().catch(error => {
+  logger.error("Failed to start: ", error instanceof Error ? error.stack : error);
+});
