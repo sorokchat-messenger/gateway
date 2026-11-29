@@ -22,12 +22,17 @@ import {
   UserOpenapiSchema,
 } from "./libs/index.js";
 import { GlobalExceptionFilter } from "./global-exception.filter.js";
+import { AuditMiddleware, AuditService, HttpReq, HttpRes } from "./modules/audit/index.js";
+import { NextFunction } from "express";
 
 const logger = new ConsoleLogger("HTTP(S) Gateway", { colors: true });
 
 async function bootstrap() {
   const application = await NestFactory.create(AppModule, { logger });
+  const auditService = application.get<AuditService>(AuditService);
   application.use(cookieParser());
+  const middleware = new AuditMiddleware(auditService);
+  application.use((request: HttpReq, response: HttpRes, next: NextFunction) => middleware.use(request, response, next));
   application.useGlobalPipes(new StandardSchemaValidationPipe());
   application.useGlobalFilters(new GlobalExceptionFilter());
   const configService =

@@ -1,9 +1,9 @@
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Blockchain } from '@sorokchat-messenger/blockchain';
 import type { IHashing } from '@sorokchat-messenger/cryptography-abstractions';
 import { Sha256Hashing } from '@sorokchat-messenger/cryptography-node';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
 
 export interface HttpAuditRecord {
     readonly method: string;
@@ -16,75 +16,47 @@ export interface HttpAuditRecord {
 
 @Injectable()
 export class AuditService implements OnModuleInit, OnModuleDestroy {
-    private readonly _hashingService: IHashing = new Sha256Hashing();
-    private readonly _filePath: string;
-    private readonly _records: HttpAuditRecord[] = [];
-    private _chain: Blockchain<HttpAuditRecord>;
-    private _writeQueue: Promise<void> = Promise.resolve();
-
-    public constructor() {
-        this._filePath = './data/audit-records.json';
-        this._chain = new Blockchain<HttpAuditRecord>(this._hashingService);
-    }
+    private readonly hashingService: IHashing = new Sha256Hashing();
+    private blockchain: Blockchain<HttpAuditRecord> = new Blockchain<HttpAuditRecord>(this.hashingService);
+    private readonly filePath: string = resolve(process.cwd(), "data/audit.json");
 
     public async onModuleInit(): Promise<void> {
         await this.load();
     }
 
     public async onModuleDestroy(): Promise<void> {
-        await this.enqueueSave();
+        await this.save();
     }
 
-    public async append(record: HttpAuditRecord): Promise<void> {
-        this._records.push(record);
-        await this._chain.add(record);
-        await this.enqueueSave();
-    }
-
-    public async verify(): Promise<boolean> {
-        return await this._chain.isValid();
+    public async add(record: HttpAuditRecord): Promise<void> {
+        await this.blockchain.add(record);
+        await this.save();
     }
 
     private async load(): Promise<void> {
-        this._chain = new Blockchain<HttpAuditRecord>(this._hashingService);
-        this._records.length = 0;
-
         try {
-            const raw = await readFile(this._filePath, 'utf8');
-            const parsed: unknown = JSON.parse(raw);
-
+            const raw = await readFile(this.filePath, 'utf-8');
+            const parsed = JSON.parse(raw);
             if (!Array.isArray(parsed)) {
-                throw new Error('Audit JSON root must be an array');
+                throw new Error("Audit JSON root must be an array");
             }
-
-            for (const item of parsed as readonly HttpAuditRecord[]) {
-                this._records.push(item);
-                await this._chain.add(item);
+            this.blockchain = Blockchain.deserialize(this.hashingService, parsed);
+            const isValid = await this.blockchain.isValid();
+            if (!isValid) {
+                throw new Error("Audit log not valid");
             }
         } catch (error: unknown) {
-            if (
-                typeof error === 'object' &&
-                error !== null &&
-                'code' in error &&
-                (error as { code?: unknown }).code === 'ENOENT'
-            ) {
+            if (typeof error === 'object' && error !== null && "code" in error && (error as { code?: unknown }).code === 'ENOENT') {
+                this.blockchain = new Blockchain<HttpAuditRecord>(this.hashingService);
                 return;
             }
             throw error;
         }
     }
 
-    private enqueueSave(): Promise<void> {
-        const task = this._writeQueue.then(() => this.save());
-        this._writeQueue = task.catch(() => undefined);
-        return task;
-    }
-
     private async save(): Promise<void> {
-        await mkdir(dirname(this._filePath), { recursive: true });
-        const tempPath = `${this._filePath}.${process.pid}.${Date.now()}.tmp`;
-        const content = JSON.stringify(this._records, null, 2);
-        await writeFile(tempPath, content, 'utf8');
-        await rename(tempPath, this._filePath);
+        await mkdir(dirname(this.filePath), { recursive: true });
+        const content = JSON.stringify(this.blockchain.serialize(), null, 2);
+        await writeFile(this.filePath, content, 'utf8');
     }
 }
