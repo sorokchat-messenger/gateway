@@ -6,15 +6,13 @@ import {
   MicroservicesModule,
 } from "../infrastructure/index.js";
 import { ChatsModule } from "./chats/index.js";
-import {AuditModule} from "./audit/index.js";
 
 @Module({
   imports: [
     ConfigModule.forRoot(getConfigOptions()),
     MicroservicesModule,
     AuthorizationModule,
-    ChatsModule,
-    AuditModule
+    ChatsModule
   ],
 })
 export class AppModule { }
